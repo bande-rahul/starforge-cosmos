@@ -1,0 +1,30 @@
+{
+  "model_type": "LightGBM_Booster_Tuned",
+  "dataset_rows": 240,
+  "num_features": 19,
+  "role_mapping": {
+    "Commander": 0,
+    "Flight Engineer": 1,
+    "Mission Specialist": 2,
+    "Pilot": 3
+  },
+  "label_mapping": {
+    "0": "High",
+    "1": "Low",
+    "2": "Moderate"
+  },
+  "cv_5fold_accuracy": 0.5444,
+  "cv_5fold_f1_macro": 0.4765,
+  "test_accuracy": 0.5957,
+  "test_f1_macro": 0.3865,
+  "top_features": {
+    "circadian_drift_hrs": 158,
+    "blue_spectrum_ratio": 103,
+    "cabin_co2_ppm": 91,
+    "schedule_shift_hrs": 89,
+    "deep_sleep_pct": 88,
+    "sleep_debt_72h": 83,
+    "task_intensity": 82,
+    "mission_day": 71
+  }
+}
