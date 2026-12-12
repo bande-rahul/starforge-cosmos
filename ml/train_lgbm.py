@@ -1,164 +1,229 @@
 ﻿import json
-import os
+from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
 import lightgbm as lgb
 
-with open("models/feature_columns.json", "r") as f:
-    schema = json.load(f)
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_PATH = BASE_DIR / "data" / "processed_features_50k.csv"
+SCHEMA_PATH = BASE_DIR / "models" / "feature_columns.json"
+MODEL_JOBLIB_PATH = BASE_DIR / "models" / "lgbm_model.joblib"
+MODEL_TXT_PATH = BASE_DIR / "models" / "lgbm_model.txt"
+METRICS_PATH = BASE_DIR / "models" / "metrics.json"
 
-features = schema["features"]
-target_col = schema.get("target") or schema.get("target_column") or "fatigue_risk_level"
-dataset_path = schema.get("dataset") or schema.get("dataset_path") or "data/processed_features.csv"
 
-df = pd.read_csv(dataset_path)
+def stratified_split_indices(y: np.ndarray, test_size: float = 0.2, seed: int = 42):
+    rng = np.random.default_rng(seed)
+    train_idx, test_idx = [], []
+    for cls in np.unique(y):
+        cls_indices = np.where(y == cls)[0]
+        rng.shuffle(cls_indices)
+        n_test = max(1, int(round(len(cls_indices) * test_size)))
+        test_idx.append(cls_indices[:n_test])
+        train_idx.append(cls_indices[n_test:])
+    train_idx = np.concatenate(train_idx)
+    test_idx = np.concatenate(test_idx)
+    rng.shuffle(train_idx)
+    rng.shuffle(test_idx)
+    return train_idx, test_idx
 
-cat_maps = schema.get("categorical_mappings", {})
-role_map = (
-    cat_maps.get("role")
-    or schema.get("role_mapping")
-    or {r: idx for idx, r in enumerate(sorted(df["role"].unique()))}
-)
-df["role"] = df["role"].map(role_map).astype(int)
 
-raw_label_map = schema.get("label_mapping") or schema.get("target_mapping")
-if "inverse_label_mapping" in schema:
-    inv_label_map = schema["inverse_label_mapping"]
-    label_map = {str(v): k for k, v in inv_label_map.items()}
-elif raw_label_map:
-    first_key = next(iter(raw_label_map))
-    if str(first_key).isdigit():
-        label_map = {str(k): v for k, v in raw_label_map.items()}
-        inv_label_map = {v: int(k) for k, v in label_map.items()}
-    else:
-        inv_label_map = {k: int(v) for k, v in raw_label_map.items()}
-        label_map = {str(v): k for k, v in inv_label_map.items()}
-else:
-    classes = sorted(df[target_col].unique())
-    inv_label_map = {lbl: idx for idx, lbl in enumerate(classes)}
-    label_map = {str(idx): lbl for idx, lbl in enumerate(classes)}
+def stratified_kfold_indices(y: np.ndarray, n_splits: int = 5, seed: int = 42):
+    rng = np.random.default_rng(seed)
+    folds = [[] for _ in range(n_splits)]
+    for cls in np.unique(y):
+        cls_indices = np.where(y == cls)[0]
+        rng.shuffle(cls_indices)
+        for i, idx in enumerate(cls_indices):
+            folds[i % n_splits].append(idx)
+    all_idx = np.arange(len(y))
+    splits = []
+    for k in range(n_splits):
+        val_idx = np.array(folds[k], dtype=int)
+        tr_mask = np.ones(len(y), dtype=bool)
+        tr_mask[val_idx] = False
+        tr_idx = all_idx[tr_mask]
+        splits.append((tr_idx, val_idx))
+    return splits
 
-num_classes = len(label_map)
-X = df[features].to_numpy(dtype=np.float64)
-y = df[target_col].map(inv_label_map).to_numpy(dtype=int)
 
-rng = np.random.default_rng(42)
-train_idx, test_idx = [], []
-for cls in range(num_classes):
-    cls_indices = np.where(y == cls)[0]
-    rng.shuffle(cls_indices)
-    split = max(1, int(len(cls_indices) * 0.20))
-    test_idx.extend(cls_indices[:split])
-    train_idx.extend(cls_indices[split:])
+def compute_sample_weights(y: np.ndarray) -> np.ndarray:
+    classes, counts = np.unique(y, return_counts=True)
+    total = len(y)
+    n_classes = len(classes)
+    weight_map = {c: total / (n_classes * cnt) for c, cnt in zip(classes, counts)}
+    return np.array([weight_map[val] for val in y], dtype=np.float64)
 
-X_train, y_train = X[train_idx], y[train_idx]
-X_test, y_test = X[test_idx], y[test_idx]
 
-def compute_sample_weights(y_arr):
-    counts = np.bincount(y_arr, minlength=num_classes)
-    total = len(y_arr)
-    class_weights = {c: total / (num_classes * max(1, counts[c])) for c in range(num_classes)}
-    return np.array([class_weights[val] for val in y_arr], dtype=np.float64)
+def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray, num_classes: int = 3):
+    accuracy = float(np.mean(y_true == y_pred))
+    f1_per_class = []
+    supports = []
+    cm = np.zeros((num_classes, num_classes), dtype=int)
 
-def macro_f1(y_true, y_pred):
-    f1s = []
+    for t, p in zip(y_true, y_pred):
+        if 0 <= t < num_classes and 0 <= p < num_classes:
+            cm[t, p] += 1
+
     for c in range(num_classes):
-        tp = np.sum((y_true == c) & (y_pred == c))
-        fp = np.sum((y_true != c) & (y_pred == c))
-        fn = np.sum((y_true == c) & (y_pred != c))
+        tp = cm[c, c]
+        fp = np.sum(cm[:, c]) - tp
+        fn = np.sum(cm[c, :]) - tp
+        support = int(np.sum(cm[c, :]))
+        supports.append(support)
         denom = 2 * tp + fp + fn
-        f1s.append((2 * tp / denom) if denom > 0 else 0.0)
-    return float(np.mean(f1s))
+        f1 = (2.0 * tp / denom) if denom > 0 else 0.0
+        f1_per_class.append(f1)
 
-folds = [[] for _ in range(5)]
-for cls in range(num_classes):
-    cls_indices = np.where(y_train == cls)[0]
-    rng.shuffle(cls_indices)
-    for i, idx in enumerate(cls_indices):
-        folds[i % 5].append(idx)
+    f1_macro = float(np.mean(f1_per_class))
+    total_support = max(1, sum(supports))
+    f1_weighted = float(sum(f * s for f, s in zip(f1_per_class, supports)) / total_support)
+    return accuracy, f1_macro, f1_weighted, cm, f1_per_class
 
-# Tuned hyperparameters for 240-row imbalanced tabular dataset
-params = {
-    "objective": "multiclass",
-    "num_class": num_classes,
-    "learning_rate": 0.05,
-    "num_leaves": 7,
-    "max_depth": 3,
-    "min_child_samples": 4,
-    "subsample": 0.85,
-    "subsample_freq": 1,
-    "colsample_bytree": 0.75,
-    "reg_alpha": 0.2,
-    "reg_lambda": 1.0,
-    "random_state": 42,
-    "verbose": -1,
-}
-NUM_ROUNDS = 70
 
-cv_accs, cv_f1s = [], []
-for f_idx in range(5):
-    val_mask = np.zeros(len(y_train), dtype=bool)
-    val_mask[folds[f_idx]] = True
-    X_tr, y_tr = X_train[~val_mask], y_train[~val_mask]
-    X_va, y_va = X_train[val_mask], y_train[val_mask]
+def main():
+    if not SCHEMA_PATH.exists():
+        raise FileNotFoundError(f"Schema file not found: {SCHEMA_PATH}")
+    if not DATA_PATH.exists():
+        raise FileNotFoundError(f"Dataset not found: {DATA_PATH}. Run ml/generate_50k_dataset.py first.")
 
-    booster = lgb.train(
-        params,
-        lgb.Dataset(X_tr, label=y_tr, weight=compute_sample_weights(y_tr), feature_name=features),
-        num_boost_round=NUM_ROUNDS,
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    features = schema["features"] if isinstance(schema, dict) else schema
+    target_col = schema.get("target", "fatigue_risk_level") if isinstance(schema, dict) else "fatigue_risk_level"
+    cat_mappings = schema.get("categorical_mappings", {}) if isinstance(schema, dict) else {}
+    label_map = schema.get("label_mapping", {"0": "Low", "1": "Moderate", "2": "High"}) if isinstance(schema, dict) else {"0": "Low", "1": "Moderate", "2": "High"}
+
+    df = pd.read_csv(DATA_PATH)
+
+    # Encode any non-numeric feature columns (fixes 'role: str' dtype error)
+    for col in features:
+        if not pd.api.types.is_numeric_dtype(df[col]):
+            col_map = cat_mappings.get(col, {})
+            if col_map:
+                norm_map = {str(k).strip().lower(): int(v) for k, v in col_map.items()}
+                mapped = df[col].astype(str).str.strip().str.lower().map(norm_map)
+                if mapped.isna().any():
+                    uniques = sorted(df[col].astype(str).str.strip().unique().tolist())
+                    fallback_map = {val: idx for idx, val in enumerate(uniques)}
+                    mapped = df[col].astype(str).str.strip().map(fallback_map)
+                df[col] = mapped.fillna(0).astype(int)
+            else:
+                uniques = sorted(df[col].astype(str).str.strip().unique().tolist())
+                fallback_map = {val: idx for idx, val in enumerate(uniques)}
+                df[col] = df[col].astype(str).str.strip().map(fallback_map).fillna(0).astype(int)
+
+    if not pd.api.types.is_numeric_dtype(df[target_col]):
+        inv_map = {str(v).strip().lower(): int(k) for k, v in label_map.items()}
+        inv_map.update({"low": 0, "moderate": 1, "high": 2})
+        df[target_col] = df[target_col].astype(str).str.strip().str.lower().map(inv_map).fillna(0).astype(int)
+
+    X = df[features].astype(float).copy()
+    y = df[target_col].astype(int).values
+    num_classes = int(len(np.unique(y)))
+
+    # 1. Stratified 80/20 Train/Test Split
+    train_idx, test_idx = stratified_split_indices(y, test_size=0.20, seed=42)
+    X_train, y_train = X.iloc[train_idx].reset_index(drop=True), y[train_idx]
+    X_test, y_test = X.iloc[test_idx].reset_index(drop=True), y[test_idx]
+
+    params = {
+        "objective": "multiclass",
+        "num_class": num_classes,
+        "metric": "multi_logloss",
+        "boosting_type": "gbdt",
+        "learning_rate": 0.05,
+        "num_leaves": 31,
+        "max_depth": 6,
+        "min_child_samples": 25,
+        "subsample": 0.8,
+        "subsample_freq": 1,
+        "colsample_bytree": 0.8,
+        "reg_alpha": 0.1,
+        "reg_lambda": 1.0,
+        "seed": 42,
+        "verbose": -1,
+    }
+    num_boost_round = 300
+
+    # 2. 5-Fold Stratified Cross-Validation on Training Split
+    cv_accs, cv_f1_macros, cv_f1_weighteds = [], [], []
+    for fold, (tr_i, val_i) in enumerate(stratified_kfold_indices(y_train, n_splits=5, seed=42), start=1):
+        X_tr, y_tr = X_train.iloc[tr_i], y_train[tr_i]
+        X_va, y_va = X_train.iloc[val_i], y_train[val_i]
+
+        dtrain = lgb.Dataset(X_tr, label=y_tr, weight=compute_sample_weights(y_tr))
+        booster = lgb.train(params, dtrain, num_boost_round=num_boost_round)
+
+        val_probs = booster.predict(X_va)
+        val_preds = np.argmax(val_probs, axis=1)
+        acc, f1_m, f1_w, _, _ = compute_metrics(y_va, val_preds, num_classes=num_classes)
+        cv_accs.append(acc)
+        cv_f1_macros.append(f1_m)
+        cv_f1_weighteds.append(f1_w)
+
+    print("--- 5-Fold Stratified CV Results (Pure LightGBM + NumPy) ---")
+    print(f"CV Accuracy:    {np.mean(cv_accs):.4f} +/- {np.std(cv_accs):.4f}")
+    print(f"CV F1 Macro:    {np.mean(cv_f1_macros):.4f} +/- {np.std(cv_f1_macros):.4f}")
+    print(f"CV F1 Weighted: {np.mean(cv_f1_weighteds):.4f} +/- {np.std(cv_f1_weighteds):.4f}")
+
+    # 3. Train on Full Training Set & Evaluate on Holdout Test Set
+    dtrain_full = lgb.Dataset(X_train, label=y_train, weight=compute_sample_weights(y_train))
+    eval_booster = lgb.train(params, dtrain_full, num_boost_round=num_boost_round)
+
+    test_probs = eval_booster.predict(X_test)
+    test_preds = np.argmax(test_probs, axis=1)
+    test_acc, test_f1_macro, test_f1_weighted, cm, f1_per_class = compute_metrics(
+        y_test, test_preds, num_classes=num_classes
     )
-    preds = np.argmax(booster.predict(X_va), axis=1)
-    cv_accs.append(float(np.mean(preds == y_va)))
-    cv_f1s.append(macro_f1(y_va, preds))
 
-cv_acc = float(np.mean(cv_accs))
-cv_f1 = float(np.mean(cv_f1s))
-print(f"Tuned 5-Fold CV Accuracy: {cv_acc:.4f} | CV Macro F1: {cv_f1:.4f}")
+    print("\n--- Holdout Test Set Evaluation (20% Holdout) ---")
+    print(f"Test Accuracy:    {test_acc:.4f}")
+    print(f"Test F1 Macro:    {test_f1_macro:.4f}")
+    print(f"Test F1 Weighted: {test_f1_weighted:.4f}")
+    print("Per-Class F1 (0=Low, 1=Moderate, 2=High):", [round(x, 4) for x in f1_per_class])
+    print("Confusion Matrix:\n", cm)
 
-final_booster = lgb.train(
-    params,
-    lgb.Dataset(X_train, label=y_train, weight=compute_sample_weights(y_train), feature_name=features),
-    num_boost_round=NUM_ROUNDS,
-)
+    # 4. Refit Production Booster on 100% of Data & Export Artifacts
+    dall = lgb.Dataset(X, label=y, weight=compute_sample_weights(y))
+    prod_booster = lgb.train(params, dall, num_boost_round=num_boost_round)
 
-y_prob = final_booster.predict(X_test)
-y_pred = np.argmax(y_prob, axis=1)
+    MODEL_JOBLIB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(prod_booster, MODEL_JOBLIB_PATH)
+    prod_booster.save_model(str(MODEL_TXT_PATH))
 
-test_acc = float(np.mean(y_pred == y_test))
-test_f1 = macro_f1(y_test, y_pred)
+    gains = prod_booster.feature_importance(importance_type="gain")
+    feat_imp = sorted(
+        [{"feature": f, "gain": round(float(g), 2)} for f, g in zip(features, gains)],
+        key=lambda x: x["gain"],
+        reverse=True,
+    )
 
-print(f"Tuned Holdout Test Accuracy: {test_acc:.4f} | Test Macro F1: {test_f1:.4f}")
-print("\n--- Confusion Matrix (Rows=Actual, Cols=Predicted) ---")
-cm = np.zeros((num_classes, num_classes), dtype=int)
-for t, p in zip(y_test, y_pred):
-    cm[t, p] += 1
-print(cm)
+    metrics_payload = {
+        "model_type": "lightgbm.Booster",
+        "dataset_file": DATA_PATH.name,
+        "num_samples": int(len(df)),
+        "num_features": int(len(features)),
+        "cv_accuracy_mean": round(float(np.mean(cv_accs)), 4),
+        "cv_f1_macro_mean": round(float(np.mean(cv_f1_macros)), 4),
+        "cv_f1_weighted_mean": round(float(np.mean(cv_f1_weighteds)), 4),
+        "test_accuracy": round(test_acc, 4),
+        "test_f1_macro": round(test_f1_macro, 4),
+        "test_f1_weighted": round(test_f1_weighted, 4),
+        "per_class_f1": {
+            "Low (0)": round(f1_per_class[0], 4),
+            "Moderate (1)": round(f1_per_class[1], 4) if len(f1_per_class) > 1 else 0.0,
+            "High (2)": round(f1_per_class[2], 4) if len(f1_per_class) > 2 else 0.0,
+        },
+        "confusion_matrix": cm.tolist(),
+        "top_features_by_gain": feat_imp[:10],
+        "params": params,
+        "num_boost_round": num_boost_round,
+    }
 
-importances = dict(zip(features, [int(x) for x in final_booster.feature_importance(importance_type="split")]))
-sorted_imp = dict(sorted(importances.items(), key=lambda item: item[1], reverse=True))
-print("\n--- Top 8 Feature Importances ---")
-for k, v in list(sorted_imp.items())[:8]:
-    print(f"  {k}: {v}")
+    METRICS_PATH.write_text(json.dumps(metrics_payload, indent=2), encoding="utf-8")
+    print(f"\nSaved model to {MODEL_JOBLIB_PATH} and metrics to {METRICS_PATH}")
 
-os.makedirs("models", exist_ok=True)
-joblib.dump(final_booster, "models/lgbm_model.joblib")
-final_booster.save_model("models/lgbm_model.txt")
 
-metrics_payload = {
-    "model_type": "LightGBM_Booster_Tuned",
-    "dataset_rows": int(len(df)),
-    "num_features": len(features),
-    "role_mapping": role_map,
-    "label_mapping": label_map,
-    "cv_5fold_accuracy": round(cv_acc, 4),
-    "cv_5fold_f1_macro": round(cv_f1, 4),
-    "test_accuracy": round(test_acc, 4),
-    "test_f1_macro": round(test_f1, 4),
-    "top_features": dict(list(sorted_imp.items())[:8]),
-}
-
-with open("models/metrics.json", "w") as f:
-    json.dump(metrics_payload, f, indent=2)
-
-print("\nUpdated models/lgbm_model.joblib and models/metrics.json successfully!")
+if __name__ == "__main__":
+    main()

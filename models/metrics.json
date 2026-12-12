@@ -1,30 +1,94 @@
 {
-  "model_type": "LightGBM_Booster_Tuned",
-  "dataset_rows": 240,
+  "model_type": "lightgbm.Booster",
+  "dataset_file": "processed_features_50k.csv",
+  "num_samples": 50000,
   "num_features": 19,
-  "role_mapping": {
-    "Commander": 0,
-    "Flight Engineer": 1,
-    "Mission Specialist": 2,
-    "Pilot": 3
+  "cv_accuracy_mean": 0.8381,
+  "cv_f1_macro_mean": 0.8415,
+  "cv_f1_weighted_mean": 0.8379,
+  "test_accuracy": 0.846,
+  "test_f1_macro": 0.849,
+  "test_f1_weighted": 0.8458,
+  "per_class_f1": {
+    "Low (0)": 0.8821,
+    "Moderate (1)": 0.8057,
+    "High (2)": 0.8592
   },
-  "label_mapping": {
-    "0": "High",
-    "1": "Low",
-    "2": "Moderate"
+  "confusion_matrix": [
+    [
+      3090,
+      410,
+      0
+    ],
+    [
+      416,
+      3192,
+      392
+    ],
+    [
+      0,
+      322,
+      2178
+    ]
+  ],
+  "top_features_by_gain": [
+    {
+      "feature": "scheduled_sleep_hrs",
+      "gain": 249234.95
+    },
+    {
+      "feature": "is_alert_night",
+      "gain": 137094.96
+    },
+    {
+      "feature": "is_eva_day",
+      "gain": 83118.63
+    },
+    {
+      "feature": "light_toxicity_score",
+      "gain": 67413.15
+    },
+    {
+      "feature": "pre_sleep_lux",
+      "gain": 45890.38
+    },
+    {
+      "feature": "caffeine_mg",
+      "gain": 33812.75
+    },
+    {
+      "feature": "blue_spectrum_ratio",
+      "gain": 22918.7
+    },
+    {
+      "feature": "schedule_shift_hrs",
+      "gain": 10055.58
+    },
+    {
+      "feature": "circadian_drift_hrs",
+      "gain": 8793.26
+    },
+    {
+      "feature": "daily_sleep_deficit",
+      "gain": 6287.29
+    }
+  ],
+  "params": {
+    "objective": "multiclass",
+    "num_class": 3,
+    "metric": "multi_logloss",
+    "boosting_type": "gbdt",
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "max_depth": 6,
+    "min_child_samples": 25,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 0.8,
+    "reg_alpha": 0.1,
+    "reg_lambda": 1.0,
+    "seed": 42,
+    "verbose": -1
   },
-  "cv_5fold_accuracy": 0.5444,
-  "cv_5fold_f1_macro": 0.4765,
-  "test_accuracy": 0.5957,
-  "test_f1_macro": 0.3865,
-  "top_features": {
-    "circadian_drift_hrs": 158,
-    "blue_spectrum_ratio": 103,
-    "cabin_co2_ppm": 91,
-    "schedule_shift_hrs": 89,
-    "deep_sleep_pct": 88,
-    "sleep_debt_72h": 83,
-    "task_intensity": 82,
-    "mission_day": 71
-  }
+  "num_boost_round": 300
 }

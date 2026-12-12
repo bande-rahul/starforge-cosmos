@@ -4,3 +4,7 @@ __pycache__/
 wheelhouse/
 *.pkl
 .vscode/
+
+# AstroSleep runtime DB and generated 50k CSV
+data/astrosleep.db
+data/processed_features_50k.csv
