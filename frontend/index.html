@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AstroSleep — Mission Control Readiness</title>
+  <title>COSMOS (AstroSleep) — Mission Control Readiness</title>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <style>
     :root {
@@ -51,7 +51,8 @@
 <body>
   <header>
     <div>
-      <h1>AstroSleep — Astronaut Fatigue & Mission Readiness</h1>
+      <h1>COSMOS (AstroSleep) — Astronaut Fatigue & Mission Readiness</h1>
+      <div style="font-size:12px;color:#93a7c8;margin-top:4px;">Simulated Telemetry &amp; Synthetic Dataset Prototype (Not Flight-Certified)</div>
       <div style="font-size:0.84rem;color:var(--muted);">Wearables + Orbital Environment + Mission Schedule → LightGBM + Auto-Rescheduler + Adaption Labs AI</div>
     </div>
     <div id="valBadge" class="badge">Loading LightGBM Validation Metrics...</div>
@@ -100,7 +101,7 @@
         <input id="caf" type="range" min="0" max="200" step="50" value="0" />
         <label><input id="blue" type="checkbox" style="width:auto;" /> 2500-Lux Blue Light Boost</label>
         <label><input id="scrub" type="checkbox" style="width:auto;" /> Active CO₂ Scrubbing</label>
-        <button class="btn btn-primary" onclick="runAnalysis()">Run 12h Forecast & Optimize</button>
+        <button class="btn btn-primary" onclick="runAnalysis(false)">Run 12h Forecast & Optimize</button>
       </div>
     </aside>
 
@@ -139,7 +140,8 @@
         </div>
 
         <div class="card">
-          <h2>Adaption Labs AI Countermeasures</h2>
+          <h2>Adaption Labs AI Countermeasures <span id="cmSource" class="pill" style="font-size:11px;margin-left:8px;"></span></h2>
+          <div id="sleepDebtBanner" style="font-size:12px;color:#93a7c8;margin-bottom:8px;"></div>
           <ul id="cmList"></ul>
         </div>
       </div>
@@ -172,11 +174,7 @@
       const out = document.getElementById(outId);
       // Update label smoothly while dragging; only save/run on release ('change')
       el.addEventListener("input", () => { out.textContent = fmt(el.value); });
-      el.addEventListener("change", runAnalysis);
     }
-    ["role", "phase", "blue", "scrub"].forEach(id => {
-      document.getElementById(id).addEventListener("change", runAnalysis);
-    });
 
     let missionSchedule = [
       { hour_offset: 1, task_name: "Biomedical Check", workload: "low" },
@@ -206,9 +204,12 @@
       try {
         const r = await fetch("/validation-metrics");
         const m = await r.json();
-        if (m.test_accuracy !== undefined) {
+        const clf = m.classifier || m;
+        const fc = m.forecaster || {};
+        if (clf.test_accuracy !== undefined) {
+          const maeTxt = fc.test_mae !== undefined ? ` | 12h MAE ${fc.test_mae.toFixed(2)}` : "";
           document.getElementById("valBadge").textContent =
-            `LightGBM Validated: ${(m.test_accuracy * 100).toFixed(2)}% Acc | F1 ${(m.test_f1_macro).toFixed(3)} (${m.num_samples || 50000} rows)`;
+            `LightGBM (Synthetic): ${(clf.test_accuracy * 100).toFixed(1)}% Acc | F1 ${(clf.test_f1_macro).toFixed(3)}${maeTxt} (${clf.num_samples || 51840} rows)`;
         }
       } catch (_) {}
     }
@@ -252,7 +253,7 @@
       return {
         role: document.getElementById("role").value,
         mission_day: Number(document.getElementById("mission_day").value),
-        wearables: {
+        wearable: {
           hr_bpm: Number(document.getElementById("hr").value),
           hrv_rmssd: Number(document.getElementById("hrv").value),
           sleep_hours: Number(document.getElementById("sleep").value),
@@ -279,20 +280,35 @@
       };
     }
 
-    async function runAnalysis() {
-      const simPayload = buildPayload(true);
+    async function runAnalysis(skipAi = true) {
+      const simPayload = { ...buildPayload(true), skip_ai: Boolean(skipAi) };
       const hasWhatIf =
         simPayload.what_if.extra_sleep_hours > 0 ||
         simPayload.what_if.caffeine_mg > 0 ||
         simPayload.what_if.blue_light_boost ||
         simPayload.what_if.co2_scrubbing;
 
-      const r = await fetch("/mission-analysis", {
+      let activeReqId = (window._cosmosReqId = (window._cosmosReqId || 0) + 1);
+      const simFetch = fetch("/mission-analysis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(simPayload)
       });
+      const baseFetch = hasWhatIf
+        ? fetch("/mission-analysis", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...buildPayload(false), preview: true })
+          })
+        : Promise.resolve(null);
+
+      const [r, baseRes] = await Promise.all([simFetch, baseFetch]);
+      if (!r.ok) {
+        document.getElementById("cmList").innerHTML = `<li style="color:#ff5252;">API Error (${r.status}): Unable to run analysis.</li>`;
+        return;
+      }
       const data = await r.json();
+      if (activeReqId !== window._cosmosReqId) return;
 
       document.getElementById("k_fatigue").textContent = data.fatigue_classification;
       document.getElementById("k_readiness").textContent = `${data.forecast_12h[0].readiness}%`;
@@ -311,12 +327,7 @@
         name: hasWhatIf ? "Simulated Readiness (%)" : "Readiness (%)"
       }];
 
-      if (hasWhatIf) {
-        const baseRes = await fetch("/mission-analysis", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(buildPayload(false))
-        });
+      if (hasWhatIf && baseRes && baseRes.ok) {
         const baseData = await baseRes.json();
         traces.unshift({
           x: baseData.forecast_12h.map(p => p.hour_label),
@@ -356,6 +367,16 @@
         `;
       }).join("");
 
+      const srcEl = document.getElementById("cmSource");
+      if (srcEl) {
+        srcEl.textContent = data.recommendation_source || "Rule-Based Fallback";
+        srcEl.className = "pill " + (data.recommendation_source === "AI Generated" ? "pill-ok" : "pill-move");
+      }
+      const debtEl = document.getElementById("sleepDebtBanner");
+      if (debtEl && data.sleep_debt_info) {
+        const s = data.sleep_debt_info;
+        debtEl.textContent = `72h Sleep Debt: ${s.sleep_debt_72h}h (${s.data_completeness_pct}% history, ${s.sessions_found} sessions)`;
+      }
       document.getElementById("cmList").innerHTML = (data.countermeasures || [])
         .map(c => `<li>${c}</li>`).join("");
 
@@ -363,7 +384,6 @@
     }
 
     loadValidation();
-    runAnalysis();
   </script>
 </body>
 </html>

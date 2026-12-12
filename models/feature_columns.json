@@ -1,22 +1,28 @@
 {
+  "schema_version": "2.0.0",
   "features": [
     "role",
     "mission_day",
-    "cabin_co2_ppm",
-    "is_eva_day",
-    "is_alert_night",
-    "task_intensity",
-    "caffeine_mg",
-    "schedule_shift_hrs",
-    "scheduled_sleep_hrs",
+    "hr_bpm",
+    "hr_delta_from_baseline",
+    "hrv_rmssd",
+    "hrv_delta_from_baseline",
     "actual_sleep_hrs",
+    "sleep_efficiency",
     "deep_sleep_pct",
     "rem_sleep_pct",
-    "pre_sleep_lux",
-    "blue_spectrum_ratio",
     "daily_sleep_deficit",
     "sleep_debt_72h",
-    "circadian_drift_hrs",
+    "hours_awake",
+    "circadian_phase_hrs",
+    "circadian_dip",
+    "cabin_co2_ppm",
+    "light_exposure_lux",
+    "blue_spectrum_ratio",
+    "orbital_phase",
+    "task_intensity",
+    "eva_workload",
+    "caffeine_mg",
     "light_toxicity_score",
     "sleep_recovery_index"
   ],
@@ -27,16 +33,185 @@
       "Flight Engineer": 1,
       "Mission Specialist": 2,
       "Pilot": 3
+    },
+    "orbital_phase": {
+      "eclipse": 0,
+      "sunlight": 1
     }
   },
-  "excluded_columns": [
-    "astronaut_id",
-    "crew_id",
-    "date",
-    "fatigue_risk_level",
-    "next_day_readiness_score",
-    "readiness_score",
-    "timestamp",
-    "user_id"
-  ]
+  "label_mapping": {
+    "0": "Low",
+    "1": "Moderate",
+    "2": "High"
+  },
+  "feature_specs": {
+    "role": {
+      "dtype": "int",
+      "min": 0,
+      "max": 3,
+      "unit": "category",
+      "desc": "Astronaut crew role"
+    },
+    "mission_day": {
+      "dtype": "int",
+      "min": 1,
+      "max": 365,
+      "unit": "days",
+      "desc": "Positive mission day"
+    },
+    "hr_bpm": {
+      "dtype": "float",
+      "min": 35.0,
+      "max": 200.0,
+      "unit": "bpm",
+      "desc": "Current heart rate"
+    },
+    "hr_delta_from_baseline": {
+      "dtype": "float",
+      "min": -40.0,
+      "max": 120.0,
+      "unit": "bpm",
+      "desc": "HR minus personal resting baseline"
+    },
+    "hrv_rmssd": {
+      "dtype": "float",
+      "min": 5.0,
+      "max": 180.0,
+      "unit": "ms",
+      "desc": "Heart rate variability RMSSD"
+    },
+    "hrv_delta_from_baseline": {
+      "dtype": "float",
+      "min": -100.0,
+      "max": 100.0,
+      "unit": "ms",
+      "desc": "HRV minus personal baseline"
+    },
+    "actual_sleep_hrs": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 16.0,
+      "unit": "hours",
+      "desc": "Last sleep episode duration"
+    },
+    "sleep_efficiency": {
+      "dtype": "float",
+      "min": 0.1,
+      "max": 1.0,
+      "unit": "ratio",
+      "desc": "Sleep efficiency (0-1)"
+    },
+    "deep_sleep_pct": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 60.0,
+      "unit": "%",
+      "desc": "Deep sleep percentage"
+    },
+    "rem_sleep_pct": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 60.0,
+      "unit": "%",
+      "desc": "REM sleep percentage"
+    },
+    "daily_sleep_deficit": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 12.0,
+      "unit": "hours",
+      "desc": "Max(0, requirement - actual_sleep)"
+    },
+    "sleep_debt_72h": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 36.0,
+      "unit": "hours",
+      "desc": "Cumulative 72h sleep debt"
+    },
+    "hours_awake": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 48.0,
+      "unit": "hours",
+      "desc": "Continuous hours awake"
+    },
+    "circadian_phase_hrs": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 24.0,
+      "unit": "hours",
+      "desc": "Biological circadian clock hour (0-24)"
+    },
+    "circadian_dip": {
+      "dtype": "float",
+      "min": -1.0,
+      "max": 1.0,
+      "unit": "index",
+      "desc": "cos((phase - 4) * 2pi / 24); +1 at 04:00 trough"
+    },
+    "cabin_co2_ppm": {
+      "dtype": "float",
+      "min": 300.0,
+      "max": 8000.0,
+      "unit": "ppm",
+      "desc": "Cabin CO2 concentration"
+    },
+    "light_exposure_lux": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 20000.0,
+      "unit": "lux",
+      "desc": "Cabin/ambient illuminance"
+    },
+    "blue_spectrum_ratio": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "unit": "ratio",
+      "desc": "Melanopic blue light fraction (0-1)"
+    },
+    "orbital_phase": {
+      "dtype": "int",
+      "min": 0,
+      "max": 1,
+      "unit": "binary",
+      "desc": "0=eclipse, 1=sunlight"
+    },
+    "task_intensity": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "unit": "ratio",
+      "desc": "Normalized scheduled task intensity (0-1)"
+    },
+    "eva_workload": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "unit": "ratio",
+      "desc": "EVA physical/cognitive workload (0-1)"
+    },
+    "caffeine_mg": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 1000.0,
+      "unit": "mg",
+      "desc": "Recent caffeine intake"
+    },
+    "light_toxicity_score": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 1.0,
+      "unit": "index",
+      "desc": "Normalized melanopic light load"
+    },
+    "sleep_recovery_index": {
+      "dtype": "float",
+      "min": 0.0,
+      "max": 1.5,
+      "unit": "index",
+      "desc": "Composite sleep & autonomic recovery"
+    }
+  }
 }

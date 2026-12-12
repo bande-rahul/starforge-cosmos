@@ -1,13 +1,22 @@
-# AstroSleep (`starforge-cosmos`)
+# AstroSleep — Circadian Fatigue & Mission Readiness Engine
 
-Astronaut fatigue classification, 12-hour readiness forecasting, automatic task rescheduling, What-If simulation, and countermeasure planning built with **FastAPI**, **LightGBM**, **SQLite**, **Plotly**, and **Adaption Labs AI**.
+AstroSleep is a real-time circadian rhythm modeling, cognitive fatigue forecasting, and mission schedule optimization platform built for the **StarForge 2026 Hackathon**. It combines a LightGBM fatigue classifier, a 12-hour Borbély two-process readiness forecaster, constraint-based task rescheduling, and Adaption Labs AI countermeasure generation.
 
-## Architecture Flow
-1. **Inputs:** Wearable telemetry (HR, HRV RMSSD, sleep), orbital cabin environment (lux, CO₂ ppm, orbital phase), and scheduled mission tasks.
-2. **ML & Forecast:** Feature alignment → **LightGBM** classifier (`Low`, `Moderate`, `High`) → **12-hour readiness curve**.
-3. **Decision & Action:** Automatic task conflict detection & rescheduling (`src/scheduler.py`), What-If interventions, Adaption Labs AI countermeasures (`src/adaptation_ai.py`), and SQLite persistence (`src/database.py`).
-4. **Dashboard:** Interactive dark-mode Mission Control UI with Plotly graphs at `http://127.0.0.1:8000/`.
+---
 
-## Quick Start (PowerShell)
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.api:app --host 127.0.0.1 --port 8000 --reload
+## Architecture & Project Structure
+
+```text
+starforge-cosmos/
+├── app/
+│   └── api.py               # FastAPI server & REST endpoints
+├── frontend/
+│   └── index.html           # Interactive mission dashboard & what-if UI
+├── ml/
+│   └── train_lgbm.py        # LightGBM feature engineering & model training
+├── src/
+│   ├── scheduler.py         # Readiness threshold & conflict-aware rescheduler
+│   └── adaptation_ai.py     # Adaption Labs light-therapy & countermeasure engine
+├── requirements.txt         # Python dependencies
+├── render.yaml              # Cloud deployment blueprint (Render)
+└── .env                     # Local environment variables (gitignored)

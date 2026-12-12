@@ -1,94 +1,100 @@
 {
+  "schema_version": "2.0.0",
   "model_type": "lightgbm.Booster",
-  "dataset_file": "processed_features_50k.csv",
-  "num_samples": 50000,
-  "num_features": 19,
-  "cv_accuracy_mean": 0.8381,
-  "cv_f1_macro_mean": 0.8415,
-  "cv_f1_weighted_mean": 0.8379,
-  "test_accuracy": 0.846,
-  "test_f1_macro": 0.849,
-  "test_f1_weighted": 0.8458,
-  "per_class_f1": {
-    "Low (0)": 0.8821,
-    "Moderate (1)": 0.8057,
-    "High (2)": 0.8592
+  "dataset_type": "synthetic_astronaut_telemetry",
+  "split_strategy": "astronaut_grouped_70_15_15",
+  "num_samples": 51840,
+  "num_features": 24,
+  "test_accuracy": 0.7306,
+  "majority_baseline_accuracy": 0.4604,
+  "test_precision_macro": 0.7421,
+  "test_recall_macro": 0.7187,
+  "test_f1_macro": 0.7288,
+  "test_f1_weighted": 0.7308,
+  "per_class_recall": {
+    "Low (0)": 0.7308,
+    "Moderate (1)": 0.7542,
+    "High (2)": 0.6711
   },
+  "high_fatigue_recall": 0.6711,
   "confusion_matrix": [
     [
-      3090,
-      410,
-      0
+      2020,
+      743,
+      1
     ],
     [
-      416,
-      3192,
-      392
+      577,
+      2700,
+      303
     ],
     [
-      0,
-      322,
-      2178
+      9,
+      462,
+      961
     ]
   ],
   "top_features_by_gain": [
     {
-      "feature": "scheduled_sleep_hrs",
-      "gain": 249234.95
+      "feature": "hrv_delta_from_baseline",
+      "gain": 210140.59
     },
     {
-      "feature": "is_alert_night",
-      "gain": 137094.96
+      "feature": "sleep_debt_72h",
+      "gain": 93836.18
     },
     {
-      "feature": "is_eva_day",
-      "gain": 83118.63
+      "feature": "hours_awake",
+      "gain": 84420.44
+    },
+    {
+      "feature": "hr_delta_from_baseline",
+      "gain": 52373.77
+    },
+    {
+      "feature": "cabin_co2_ppm",
+      "gain": 39988.08
+    },
+    {
+      "feature": "circadian_phase_hrs",
+      "gain": 16349.1
+    },
+    {
+      "feature": "circadian_dip",
+      "gain": 13582.08
+    },
+    {
+      "feature": "sleep_recovery_index",
+      "gain": 7892.47
     },
     {
       "feature": "light_toxicity_score",
-      "gain": 67413.15
+      "gain": 6472.76
     },
     {
-      "feature": "pre_sleep_lux",
-      "gain": 45890.38
-    },
-    {
-      "feature": "caffeine_mg",
-      "gain": 33812.75
-    },
-    {
-      "feature": "blue_spectrum_ratio",
-      "gain": 22918.7
-    },
-    {
-      "feature": "schedule_shift_hrs",
-      "gain": 10055.58
-    },
-    {
-      "feature": "circadian_drift_hrs",
-      "gain": 8793.26
-    },
-    {
-      "feature": "daily_sleep_deficit",
-      "gain": 6287.29
+      "feature": "eva_workload",
+      "gain": 6204.63
     }
   ],
-  "params": {
-    "objective": "multiclass",
-    "num_class": 3,
-    "metric": "multi_logloss",
-    "boosting_type": "gbdt",
-    "learning_rate": 0.05,
-    "num_leaves": 31,
-    "max_depth": 6,
-    "min_child_samples": 25,
-    "subsample": 0.8,
-    "subsample_freq": 1,
-    "colsample_bytree": 0.8,
-    "reg_alpha": 0.1,
-    "reg_lambda": 1.0,
-    "seed": 42,
-    "verbose": -1
+  "top_features": {
+    "hrv_delta_from_baseline": 210140.59,
+    "sleep_debt_72h": 93836.18,
+    "hours_awake": 84420.44,
+    "hr_delta_from_baseline": 52373.77,
+    "cabin_co2_ppm": 39988.08,
+    "circadian_phase_hrs": 16349.1,
+    "circadian_dip": 13582.08,
+    "sleep_recovery_index": 7892.47
   },
-  "num_boost_round": 300
+  "role_mapping": {
+    "Commander": 0,
+    "Flight Engineer": 1,
+    "Mission Specialist": 2,
+    "Pilot": 3
+  },
+  "label_mapping": {
+    "0": "Low",
+    "1": "Moderate",
+    "2": "High"
+  }
 }
