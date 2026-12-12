@@ -43,7 +43,7 @@ except Exception:
         return [], []
 
 try:
-    from src.adaptation_ai import generate_countermeasures as call_adaption_ai
+    from src.adaption_ai import generate_countermeasures as call_adaption_ai
 except Exception:
     call_adaption_ai = None
 
@@ -53,7 +53,7 @@ MODEL_PATH = BASE_DIR / "models" / "lgbm_model.joblib"
 SCHEMA_PATH = BASE_DIR / "models" / "feature_columns.json"
 METRICS_PATH = BASE_DIR / "models" / "metrics.json"
 
-app = FastAPI(title="AstroSleep Mission Control API", version="3.0")
+app = FastAPI(title="AstroSleep Mission Control API", version="3.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -90,6 +90,7 @@ class WearableSyncPacket(BaseModel):
     sleep_hours: float = 5.2
     sleep_efficiency: float = 0.83
     spo2: float = 98.0
+    prior_sleep_hours: Optional[List[float]] = None
 
 
 class OrbitalEnvInput(BaseModel):
@@ -113,6 +114,7 @@ class WhatIfInput(BaseModel):
 
 class MissionRequest(BaseModel):
     role: str = "Commander"
+    mission_day: int = 14
     wearables: WearableSyncPacket
     environment: OrbitalEnvInput
     schedule: List[MissionTask]
@@ -134,7 +136,14 @@ def build_aligned_features(req: MissionRequest) -> Dict[str, Any]:
     scheduled_sleep_hrs = 8.0
     actual_sleep_hrs = min(10.0, max(0.0, w.sleep_hours + sim.extra_sleep_hours))
     daily_sleep_deficit = max(0.0, scheduled_sleep_hrs - actual_sleep_hrs)
-    sleep_debt_72h = round(daily_sleep_deficit * 2.4, 3)
+
+    # Cumulative 72h sleep debt: use prior days' sleep if provided, otherwise estimate
+    if w.prior_sleep_hours:
+        recent_days = w.prior_sleep_hours[-2:]
+        prior_deficit = sum(max(0.0, scheduled_sleep_hrs - h) for h in recent_days)
+        sleep_debt_72h = round(prior_deficit + daily_sleep_deficit, 3)
+    else:
+        sleep_debt_72h = round(daily_sleep_deficit * 2.4, 3)
 
     is_eclipse = 1 if e.orbital_phase.lower() == "eclipse" else 0
     is_alert_night = 1 if is_eclipse and has_high_task else 0
@@ -151,14 +160,29 @@ def build_aligned_features(req: MissionRequest) -> Dict[str, Any]:
 
     eff_co2 = min(e.co2_ppm, 1100.0) if sim.co2_scrubbing else e.co2_ppm
     co2_penalty = max(0.0, (eff_co2 - 1000.0) / 4000.0)
+
+    # Integrate resting heart rate (hr_bpm): elevated HR (>75 bpm) penalizes recovery
+    hr_penalty = max(0.0, (w.hr_bpm - 75.0) / 150.0)
     sleep_recovery_index = round(
-        max(0.0, min(1.0, (w.sleep_efficiency * 0.5) + (min(w.hrv_rmssd, 80.0) / 160.0) - (daily_sleep_deficit * 0.1) - (co2_penalty * 0.2))),
+        max(
+            0.0,
+            min(
+                1.0,
+                (w.sleep_efficiency * 0.5)
+                + (min(w.hrv_rmssd, 80.0) / 160.0)
+                - (daily_sleep_deficit * 0.1)
+                - (co2_penalty * 0.2)
+                - hr_penalty,
+            ),
+        ),
         4,
     )
 
     bank = {
         "role": req.role,
-        "mission_day": 14.0,
+        "mission_day": float(max(1, req.mission_day)),
+        "hr_bpm": float(w.hr_bpm),
+        "resting_hr_bpm": float(w.hr_bpm),
         "cabin_co2_ppm": float(eff_co2),
         "is_eva_day": 1.0 if has_high_task else 0.0,
         "is_alert_night": float(is_alert_night),
@@ -187,6 +211,7 @@ def build_aligned_features(req: MissionRequest) -> Dict[str, Any]:
         else:
             aligned[col] = float(val)
     return aligned
+
 
 def predict_fatigue_and_curve(features: Dict[str, Any], sim: WhatIfInput) -> Dict[str, Any]:
     fatigue_class = "Moderate"
@@ -217,10 +242,11 @@ def predict_fatigue_and_curve(features: Dict[str, Any], sim: WhatIfInput) -> Dic
         + class_probs["Moderate"] * 0.62
         + class_probs["High"] * 0.34
     )
+    workload_factor = features.get("task_intensity", features.get("workload_density", 0.3))
     curve = []
     for h in range(12):
         circadian = 6.5 * math.sin((h - 2) * math.pi / 12.0)
-        homeostatic = h * (1.25 + features.get("workload_density", 0.3) * 1.3)
+        homeostatic = h * (1.25 + workload_factor * 1.3)
         caffeine = (sim.caffeine_mg / 18.0) * math.exp(-0.25 * h) if sim.caffeine_mg > 0 else 0.0
         r = max(12.0, min(99.0, round(base_score + circadian - homeostatic + caffeine, 1)))
         lvl = "Low" if r >= 75 else ("Moderate" if r >= 55 else "High")
