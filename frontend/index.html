@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AstroSleep — Mission Control Readiness</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f19; --card: #131a2a; --border: #23314f;
+      --accent: #00e5ff; --green: #00e676; --amber: #ffab00; --red: #ff5252;
+      --text: #e6edf7; --muted: #93a7c8;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 18px; }
+    h1 { margin: 0; font-size: 1.45rem; }
+    .badge { background: rgba(0,229,255,0.12); border: 1px solid var(--accent); color: var(--accent); padding: 6px 12px; border-radius: 20px; font-size: 0.82rem; }
+    .layout { display: grid; grid-template-columns: 320px 1fr; gap: 18px; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 10px; font-size: 0.95rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.7px; }
+    label { display: flex; justify-content: space-between; font-size: 0.84rem; color: var(--muted); margin-top: 10px; }
+    input[type="range"], select { width: 100%; margin-top: 4px; accent-color: var(--accent); }
+    select { background: #0d1320; color: var(--text); border: 1px solid var(--border); padding: 7px; border-radius: 6px; }
+    .btn { width: 100%; padding: 10px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; margin-top: 10px; }
+    .btn-primary { background: var(--accent); color: #05101c; }
+    .btn-secondary { background: #1c2842; color: var(--text); border: 1px solid var(--border); }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+    @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .kpi span { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; }
+    .kpi strong { display: block; font-size: 1.4rem; margin-top: 4px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); }
+    .pill { padding: 2px 8px; border-radius: 10px; font-size: 0.74rem; font-weight: 700; }
+    .pill-move { background: rgba(255,171,0,0.18); color: var(--amber); }
+    .pill-ok { background: rgba(0,230,118,0.16); color: var(--green); }
+    ul { margin: 8px 0 0; padding-left: 18px; }
+    li { margin-bottom: 6px; font-size: 0.88rem; }
+    .status-msg { font-size: 0.8rem; color: var(--green); margin-top: 6px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>AstroSleep — Astronaut Fatigue & Mission Readiness</h1>
+      <div style="font-size:0.84rem;color:var(--muted);">Wearables + Orbital Environment + Mission Schedule → LightGBM + Auto-Rescheduler + Adaption Labs AI</div>
+    </div>
+    <div id="valBadge" class="badge">Loading LightGBM Validation Metrics...</div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="card">
+        <h2>1. Wearable & Role</h2>
+        <label>Crew Role</label>
+        <select id="role">
+          <option value="Commander">Commander</option>
+          <option value="Flight Engineer">Flight Engineer</option>
+          <option value="Mission Specialist">Mission Specialist</option>
+        </select>
+        <label>Heart Rate <strong id="v_hr">72 bpm</strong></label>
+        <input id="hr" type="range" min="45" max="130" value="72" />
+        <label>HRV RMSSD <strong id="v_hrv">38 ms</strong></label>
+        <input id="hrv" type="range" min="10" max="100" value="38" />
+        <label>Last Sleep <strong id="v_sleep">5.0 hrs</strong></label>
+        <input id="sleep" type="range" min="2" max="9.5" step="0.5" value="5.0" />
+        <button class="btn btn-secondary" onclick="syncWearable()">Sync Wearable to SQLite DB</button>
+        <div id="syncMsg" class="status-msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>2. Orbital Environment</h2>
+        <label>Cabin Light <strong id="v_lux">180 lux</strong></label>
+        <input id="lux" type="range" min="10" max="4000" step="10" value="180" />
+        <label>Cabin CO₂ <strong id="v_co2">3000 ppm</strong></label>
+        <input id="co2" type="range" min="400" max="5000" step="100" value="3000" />
+        <label>Orbital Phase</label>
+        <select id="phase">
+          <option value="eclipse">Eclipse</option>
+          <option value="sunlight">Sunlight</option>
+        </select>
+      </div>
+
+      <div class="card">
+        <h2>3. What-If Simulator</h2>
+        <label>Recovery Nap <strong id="v_nap">+0.0 hrs</strong></label>
+        <input id="nap" type="range" min="0" max="3" step="0.5" value="0" />
+        <label>Caffeine <strong id="v_caf">0 mg</strong></label>
+        <input id="caf" type="range" min="0" max="200" step="50" value="0" />
+        <label><input id="blue" type="checkbox" style="width:auto;" /> 2500-Lux Blue Light Boost</label>
+        <label><input id="scrub" type="checkbox" style="width:auto;" /> Active CO₂ Scrubbing</label>
+        <button class="btn btn-primary" onclick="runAnalysis()">Run 12h Forecast & Optimize</button>
+      </div>
+    </aside>
+
+    <main>
+      <div class="kpis">
+        <div class="kpi"><span>Fatigue Class</span><strong id="k_fatigue">—</strong></div>
+        <div class="kpi"><span>Current Readiness</span><strong id="k_readiness">—</strong></div>
+        <div class="kpi"><span>Task Conflicts</span><strong id="k_conflicts">—</strong></div>
+        <div class="kpi"><span>SQLite Run ID</span><strong id="k_runid">—</strong></div>
+      </div>
+
+      <div class="card">
+        <h2>Interactive 12-Hour Readiness Forecast</h2>
+        <div id="chart12h" style="height:370px;"></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h2>Automatic Task Rescheduler</h2>
+          <table>
+            <thead>
+              <tr><th>Task</th><th>Shift</th><th>Readiness</th><th>Status</th></tr>
+            </thead>
+            <tbody id="schedBody"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2>Adaption Labs AI Countermeasures</h2>
+          <ul id="cmList"></ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>SQLite Mission Run History</h2>
+        <table>
+          <thead>
+            <tr><th>Run #</th><th>UTC Time</th><th>Fatigue</th><th>Readiness</th><th>Conflicts</th></tr>
+          </thead>
+          <tbody id="histBody"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const sliders = [
+      ["hr", "v_hr", v => `${v} bpm`],
+      ["hrv", "v_hrv", v => `${v} ms`],
+      ["sleep", "v_sleep", v => `${Number(v).toFixed(1)} hrs`],
+      ["lux", "v_lux", v => `${v} lux`],
+      ["co2", "v_co2", v => `${v} ppm`],
+      ["nap", "v_nap", v => `+${Number(v).toFixed(1)} hrs`],
+      ["caf", "v_caf", v => `${v} mg`],
+    ];
+    for (const [id, outId, fmt] of sliders) {
+      const el = document.getElementById(id);
+      const out = document.getElementById(outId);
+      el.addEventListener("input", () => { out.textContent = fmt(el.value); runAnalysis(); });
+    }
+    ["role", "phase", "blue", "scrub"].forEach(id => {
+      document.getElementById(id).addEventListener("change", runAnalysis);
+    });
+
+    const defaultSchedule = [
+      { hour_offset: 1, task_name: "Biomedical Check", workload: "low" },
+      { hour_offset: 4, task_name: "Airlock Prep", workload: "moderate" },
+      { hour_offset: 7, task_name: "EVA Inspection", workload: "high" },
+      { hour_offset: 10, task_name: "Docking Ops", workload: "high" }
+    ];
+
+    async function loadValidation() {
+      try {
+        const r = await fetch("/validation-metrics");
+        const m = await r.json();
+        if (m.test_accuracy !== undefined) {
+          document.getElementById("valBadge").textContent =
+            `LightGBM Validated: ${(m.test_accuracy * 100).toFixed(2)}% Acc | F1 ${(m.test_f1_macro).toFixed(3)} (${m.num_samples || 50000} rows)`;
+        }
+      } catch (_) {}
+    }
+
+    async function syncWearable() {
+      const payload = {
+        device_source: "Browser / Wearable Bridge",
+        astronaut_id: "CDR-01",
+        hr_bpm: Number(document.getElementById("hr").value),
+        hrv_rmssd: Number(document.getElementById("hrv").value),
+        sleep_hours: Number(document.getElementById("sleep").value),
+        sleep_efficiency: 0.84,
+        spo2: 98.0
+      };
+      const r = await fetch("/wearable/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const d = await r.json();
+      document.getElementById("syncMsg").textContent = `Saved packet #${d.telemetry.id} to SQLite`;
+      loadHistory();
+    }
+
+    async function loadHistory() {
+      const r = await fetch("/history?limit=6");
+      const d = await r.json();
+      const tbody = document.getElementById("histBody");
+      tbody.innerHTML = (d.mission_runs || []).map(run => `
+        <tr>
+          <td>#${run.id}</td>
+          <td>${(run.timestamp_utc || "").slice(11, 19)} UTC</td>
+          <td>${run.fatigue_class}</td>
+          <td>${run.current_readiness}%</td>
+          <td>${run.conflicts_count}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function runAnalysis() {
+      const payload = {
+        role: document.getElementById("role").value,
+        wearables: {
+          hr_bpm: Number(document.getElementById("hr").value),
+          hrv_rmssd: Number(document.getElementById("hrv").value),
+          sleep_hours: Number(document.getElementById("sleep").value),
+          sleep_efficiency: 0.84,
+          spo2: 98.0
+        },
+        environment: {
+          lux: Number(document.getElementById("lux").value),
+          co2_ppm: Number(document.getElementById("co2").value),
+          orbital_phase: document.getElementById("phase").value
+        },
+        schedule: defaultSchedule,
+        what_if: {
+          extra_sleep_hours: Number(document.getElementById("nap").value),
+          caffeine_mg: Number(document.getElementById("caf").value),
+          blue_light_boost: document.getElementById("blue").checked,
+          co2_scrubbing: document.getElementById("scrub").checked
+        }
+      };
+
+      const r = await fetch("/mission-analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await r.json();
+
+      document.getElementById("k_fatigue").textContent = data.fatigue_classification;
+      document.getElementById("k_readiness").textContent = `${data.forecast_12h[0].readiness}%`;
+      document.getElementById("k_conflicts").textContent = data.conflicts.length;
+      document.getElementById("k_runid").textContent = `#${data.run_id}`;
+
+      const x = data.forecast_12h.map(p => p.hour_label);
+      const y = data.forecast_12h.map(p => p.readiness);
+
+      Plotly.newPlot("chart12h", [{
+        x, y,
+        type: "scatter",
+        mode: "lines+markers",
+        line: { color: "#00e5ff", width: 3 },
+        marker: { size: 8, color: "#00e5ff" },
+        name: "Readiness (%)"
+      }], {
+        paper_bgcolor: "#131a2a",
+        plot_bgcolor: "#0e1524",
+        font: { color: "#e6edf7" },
+        yaxis: { range: [0, 100], title: "Readiness (%)", gridcolor: "#22304d" },
+        xaxis: { title: "Forecast Horizon", gridcolor: "#22304d" },
+        shapes: [{
+          type: "line", xref: "paper", x0: 0, x1: 1, y0: 72, y1: 72,
+          line: { color: "#ff5252", width: 2, dash: "dash" }
+        }],
+        margin: { t: 20, r: 20, b: 45, l: 50 }
+      }, { responsive: true });
+
+      document.getElementById("schedBody").innerHTML = (data.rescheduled_timeline || []).map(item => `
+        <tr>
+          <td>${item.task_name} (${item.workload})</td>
+          <td>${item.from_hour} → <strong>${item.to_hour}</strong></td>
+          <td>${item.new_readiness}%</td>
+          <td><span class="pill ${item.action === "AUTO-RESCHEDULED" ? "pill-move" : "pill-ok"}">${item.action}</span></td>
+        </tr>
+      `).join("");
+
+      document.getElementById("cmList").innerHTML = (data.countermeasures || [])
+        .map(c => `<li>${c}</li>`).join("");
+
+      loadHistory();
+    }
+
+    loadValidation();
+    runAnalysis();
+  </script>
+</body>
+</html>
