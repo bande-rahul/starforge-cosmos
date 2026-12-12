@@ -27,12 +27,6 @@ def auto_reschedule_tasks(
         req_threshold = threshold_for_workload(workload)
 
         if orig_slot["readiness"] < req_threshold:
-            best_slot = next(
-                (s for s in sorted_best if s["hour_offset"] not in occupied_hours),
-                sorted_best[0],
-            )
-            occupied_hours.add(int(best_slot["hour_offset"]))
-
             conflicts.append(
                 {
                     "task_name": task_name,
@@ -42,18 +36,43 @@ def auto_reschedule_tasks(
                     "required_threshold": req_threshold,
                 }
             )
-            timeline.append(
-                {
-                    "task_name": task_name,
-                    "workload": workload.upper(),
-                    "from_hour": orig_slot["hour_label"],
-                    "to_hour": best_slot["hour_label"],
-                    "new_hour_offset": int(best_slot["hour_offset"]),
-                    "new_readiness": best_slot["readiness"],
-                    "gain": round(float(best_slot["readiness"]) - float(orig_slot["readiness"]), 1),
-                    "action": "AUTO-RESCHEDULED",
-                }
+
+            best_slot = next(
+                (
+                    s for s in sorted_best
+                    if s["hour_offset"] not in occupied_hours
+                    and s["readiness"] >= req_threshold
+                ),
+                None,
             )
+
+            if best_slot is not None:
+                occupied_hours.add(int(best_slot["hour_offset"]))
+                timeline.append(
+                    {
+                        "task_name": task_name,
+                        "workload": workload.upper(),
+                        "from_hour": orig_slot["hour_label"],
+                        "to_hour": best_slot["hour_label"],
+                        "new_hour_offset": int(best_slot["hour_offset"]),
+                        "new_readiness": best_slot["readiness"],
+                        "gain": round(float(best_slot["readiness"]) - float(orig_slot["readiness"]), 1),
+                        "action": "AUTO-RESCHEDULED",
+                    }
+                )
+            else:
+                timeline.append(
+                    {
+                        "task_name": task_name,
+                        "workload": workload.upper(),
+                        "from_hour": orig_slot["hour_label"],
+                        "to_hour": orig_slot["hour_label"],
+                        "new_hour_offset": hour_offset,
+                        "new_readiness": orig_slot["readiness"],
+                        "gain": 0.0,
+                        "action": "DEFERRED",
+                    }
+                )
         else:
             occupied_hours.add(hour_offset)
             timeline.append(
