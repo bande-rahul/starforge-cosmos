@@ -209,7 +209,7 @@
         if (clf.test_accuracy !== undefined) {
           const maeTxt = fc.test_mae !== undefined ? ` | 12h MAE ${fc.test_mae.toFixed(2)}` : "";
           document.getElementById("valBadge").textContent =
-            `LightGBM (Synthetic): ${(clf.test_accuracy * 100).toFixed(1)}% Acc | F1 ${(clf.test_f1_macro).toFixed(3)}${maeTxt} (${clf.num_samples || 51840} rows)`;
+            `LightGBM: ${(clf.test_accuracy * 100).toFixed(1)}% Acc | F1 ${(clf.test_f1_macro).toFixed(3)}${maeTxt} (${clf.num_samples || 51840} rows)`;
         }
       } catch (_) {}
     }
