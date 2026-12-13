@@ -234,12 +234,13 @@ def mission_analysis(req: MissionRequest):
     ]
     countermeasures = [c for c in countermeasures if c.strip()]
 
+    detected_conflicts_count = sum(1 for r in rescheduled if r["action"] != "CLEARED")
     run_id = None
     if not req.preview:
         run_id = log_mission_run(
             fatigue_class=summary["predicted_risk_level"],
             current_readiness=forecast_12h[0]["readiness"],
-            conflicts_count=len(conflicts),
+            conflicts_count=detected_conflicts_count,
             rescheduled=rescheduled,
             countermeasures=countermeasures,
         )

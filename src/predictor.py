@@ -133,7 +133,7 @@ def predict_12h_trajectory(
         "deep_sleep_pct": max(6.0, 18.0 - total_debt_72h * 0.4),
         "rem_sleep_pct": max(8.0, 21.0 - total_debt_72h * 0.35),
         "sleep_debt_72h": min(36.0, total_debt_72h),
-        "hours_awake": max(0.5, 4.0 + float(shift_delay)),
+        "hours_awake": min(36.0, max(0.5, 4.0 + float(shift_delay) + max(0.0, 8.0 - effective_sleep) * 1.8)),
         "circadian_phase_hrs": circ_0,
         "cabin_co2_ppm": float(cabin_co2_ppm),
         "light_exposure_lux": 2500.0 if blue_light_boost else (float(cabin_lux) if cabin_lux is not None else (600.0 if orb_phase_0 == "sunlight" else 180.0)),
@@ -153,13 +153,13 @@ def predict_12h_trajectory(
     hourly_details: List[Dict[str, Any]] = []
     per_h_metrics = FORECAST_METRICS.get("per_horizon_metrics", {})
 
+    clf_readiness = float(clf_probs[0] * 86.0 + clf_probs[1] * 65.0 + clf_probs[2] * 46.0)
     if FORECAST_MODEL is not None:
         base_vec = [base_feat[c] for c in FEATURE_COLUMNS]
         X_batch = np.array([base_vec + [float(h + 1)] for h in range(12)], dtype=np.float64)
-        raw_preds = np.clip(FORECAST_MODEL.predict(X_batch), 5.0, 99.0)
+        raw_preds = np.clip(0.5 * FORECAST_MODEL.predict(X_batch) + 0.5 * clf_readiness, 5.0, 99.0)
     else:
-        fallback_val = float(np.clip(100.0 * (clf_probs[0] * 0.9 + clf_probs[1] * 0.65 + clf_probs[2] * 0.35), 5.0, 99.0))
-        raw_preds = np.full(12, fallback_val, dtype=np.float64)
+        raw_preds = np.full(12, float(np.clip(clf_readiness, 5.0, 99.0)), dtype=np.float64)
 
     for h in range(12):
         horizon_num = h + 1
